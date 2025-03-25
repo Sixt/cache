@@ -14,7 +14,6 @@ describe("cache", () => {
     const mockPaths = ["path1", "path2"];
     const mockKey = "test-key";
     const mockRestoreKeys = ["test-"];
-    const mockArchivePath = "/mock/archive/path";
     const mockCacheEntry = {
         cacheKey: mockKey,
         archiveLocation: "/mock/archive/location"

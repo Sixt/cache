@@ -1,16 +1,16 @@
 import * as cache from "@actions/cache";
 import * as core from "@actions/core";
 
-import * as custom from "./custom/cache";
-const canSaveToFilesystem = process.env["FILESYSTEM_CACHE_PATH"] !== undefined;
-
 import { Events, Inputs, State } from "./constants";
+import * as custom from "./custom/cache";
 import {
     IStateProvider,
     NullStateProvider,
     StateProvider
 } from "./stateProvider";
 import * as utils from "./utils/actionUtils";
+
+const canSaveToFilesystem = process.env["FILESYSTEM_CACHE_PATH"] !== undefined;
 
 // Catch and log any unhandled exceptions.  These exceptions can leak out of the uploadChunk method in
 // @actions/toolkit when a failed upload closes the file descriptor causing any in-process reads to

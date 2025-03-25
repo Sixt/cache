@@ -1,16 +1,16 @@
 import * as cache from "@actions/cache";
 import * as core from "@actions/core";
 
-import * as custom from "./custom/cache";
-const canSaveToFilesystem = process.env["FILESYSTEM_CACHE_PATH"] !== undefined;
-
 import { Events, Inputs, Outputs, State } from "./constants";
+import * as custom from "./custom/cache";
 import {
     IStateProvider,
     NullStateProvider,
     StateProvider
 } from "./stateProvider";
 import * as utils from "./utils/actionUtils";
+
+const canSaveToFilesystem = process.env["FILESYSTEM_CACHE_PATH"] !== undefined;
 
 export async function restoreImpl(
     stateProvider: IStateProvider,
