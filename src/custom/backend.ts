@@ -15,7 +15,10 @@ export interface ArtifactCacheEntry {
 }
 
 const versionSalt = "1.0";
-const cacheBasePath = process.env.FILESYSTEM_CACHE_PATH;
+
+function getCacheBasePath(): string | undefined {
+    return process.env.FILESYSTEM_CACHE_PATH;
+}
 
 export function getCacheVersion(
     paths: string[],
@@ -54,7 +57,7 @@ function getFilesystemPrefix(
         throw new Error("Environment variable GITHUB_REPOSITORY not set");
     }
 
-    if (!cacheBasePath) {
+    if (!getCacheBasePath()) {
         throw new Error("Environment variable FILESYSTEM_CACHE_PATH not set");
     }
 
@@ -64,7 +67,7 @@ function getFilesystemPrefix(
         enableCrossOsArchive
     );
 
-    return path.join(cacheBasePath, repository, version);
+    return path.join(getCacheBasePath()!, repository, version);
 }
 
 export async function getCacheEntry(
@@ -72,7 +75,7 @@ export async function getCacheEntry(
     paths,
     { compressionMethod, enableCrossOsArchive }
 ) {
-    if (!cacheBasePath) {
+    if (!getCacheBasePath()) {
         throw new Error("Environment variable FILESYSTEM_CACHE_PATH not set");
     }
 
@@ -80,7 +83,7 @@ export async function getCacheEntry(
 
     // Ensure the directory exists
     try {
-        await fs.promises.access(cacheBasePath);
+        await fs.promises.access(getCacheBasePath()!);
     } catch {
         return cacheEntry;
     }
@@ -174,7 +177,7 @@ export async function saveCache(
     archivePath: string,
     { compressionMethod, enableCrossOsArchive, cacheSize: archiveFileSize }
 ): Promise<void> {
-    if (!cacheBasePath) {
+    if (!getCacheBasePath()) {
         throw new Error("Environment variable FILESYSTEM_CACHE_PATH not set");
     }
 

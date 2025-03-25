@@ -6,8 +6,23 @@ import * as path from "path";
 
 import * as backend from "../src/custom/backend";
 
+jest.mock("fs", () => {
+    const actualFs = jest.requireActual("fs");
+    return {
+        ...actualFs,
+        statSync: jest.fn(),
+        createReadStream: jest.fn(),
+        createWriteStream: jest.fn(),
+        promises: {
+            access: jest.fn(),
+            readdir: jest.fn(),
+            mkdir: jest.fn()
+        }
+    };
+});
+
 jest.mock("@actions/core");
-jest.mock("fs");
+jest.mock("@actions/cache/lib/internal/cacheUtils");
 jest.mock("path");
 jest.mock("crypto");
 
@@ -58,14 +73,16 @@ describe("backend", () => {
 
     describe("getCacheEntry", () => {
         it("should return empty cache entry when cache base path is not set", async () => {
-            process.env.FILESYSTEM_CACHE_PATH = undefined;
+            delete process.env.FILESYSTEM_CACHE_PATH;
 
-            const result = await backend.getCacheEntry([mockKey], mockPaths, {
-                compressionMethod: CompressionMethod.Gzip,
-                enableCrossOsArchive: false
-            });
-
-            expect(result).toEqual({});
+            await expect(
+                backend.getCacheEntry([mockKey], mockPaths, {
+                    compressionMethod: CompressionMethod.Gzip,
+                    enableCrossOsArchive: false
+                })
+            ).rejects.toThrow(
+                "Environment variable FILESYSTEM_CACHE_PATH not set"
+            );
         });
 
         it("should return empty cache entry when cache directory does not exist", async () => {
@@ -87,6 +104,7 @@ describe("backend", () => {
                 isFile: () => true
             };
 
+            (path.join as jest.Mock).mockReturnValue(mockArchiveLocation);
             (fs.promises.access as jest.Mock).mockResolvedValueOnce(undefined);
             (fs.promises.readdir as jest.Mock).mockResolvedValueOnce([mockKey]);
             (fs.statSync as jest.Mock).mockReturnValueOnce(mockStats);
@@ -110,7 +128,9 @@ describe("backend", () => {
                 pipe: jest.fn()
             };
             const mockWriteStream = {
-                on: jest.fn(),
+                on: jest.fn().mockImplementation((event, callback) => {
+                    if (event === "finish") callback();
+                }),
                 write: jest.fn()
             };
 
@@ -147,7 +167,9 @@ describe("backend", () => {
                 pipe: jest.fn()
             };
             const mockWriteStream = {
-                on: jest.fn(),
+                on: jest.fn().mockImplementation((event, callback) => {
+                    if (event === "finish") callback();
+                }),
                 write: jest.fn()
             };
 

@@ -7,6 +7,7 @@ import * as cache from "../src/custom/cache";
 
 jest.mock("@actions/core");
 jest.mock("@actions/cache/lib/internal/cacheUtils");
+jest.mock("@actions/cache/lib/internal/tar");
 jest.mock("../src/custom/backend");
 
 describe("cache", () => {
