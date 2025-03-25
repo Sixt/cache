@@ -1,6 +1,9 @@
 import * as cache from "@actions/cache";
 import * as core from "@actions/core";
 
+import * as custom from "./custom/cache";
+const canSaveToFilesystem = process.env["FILESYSTEM_CACHE_PATH"] !== undefined;
+
 import { Events, Inputs, State } from "./constants";
 import {
     IStateProvider,
@@ -62,12 +65,29 @@ export async function saveImpl(
             Inputs.EnableCrossOsArchive
         );
 
-        cacheId = await cache.saveCache(
-            cachePaths,
-            primaryKey,
-            { uploadChunkSize: utils.getInputAsInt(Inputs.UploadChunkSize) },
-            enableCrossOsArchive
-        );
+        if (canSaveToFilesystem) {
+            core.info(
+                "The cache action detected a local filesystem cache. Using it."
+            );
+
+            cacheId = await custom.saveCache(
+                cachePaths,
+                primaryKey,
+                {
+                    uploadChunkSize: utils.getInputAsInt(Inputs.UploadChunkSize)
+                },
+                enableCrossOsArchive
+            );
+        } else {
+            cacheId = await cache.saveCache(
+                cachePaths,
+                primaryKey,
+                {
+                    uploadChunkSize: utils.getInputAsInt(Inputs.UploadChunkSize)
+                },
+                enableCrossOsArchive
+            );
+        }
 
         if (cacheId != -1) {
             core.info(`Cache saved with key: ${primaryKey}`);

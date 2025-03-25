@@ -1,6 +1,9 @@
 import * as cache from "@actions/cache";
 import * as core from "@actions/core";
 
+import * as custom from "./custom/cache";
+const canSaveToFilesystem = process.env["FILESYSTEM_CACHE_PATH"] !== undefined;
+
 import { Events, Inputs, Outputs, State } from "./constants";
 import {
     IStateProvider,
@@ -42,13 +45,27 @@ export async function restoreImpl(
         const failOnCacheMiss = utils.getInputAsBool(Inputs.FailOnCacheMiss);
         const lookupOnly = utils.getInputAsBool(Inputs.LookupOnly);
 
-        const cacheKey = await cache.restoreCache(
-            cachePaths,
-            primaryKey,
-            restoreKeys,
-            { lookupOnly: lookupOnly },
-            enableCrossOsArchive
-        );
+        let cacheKey: string | undefined;
+
+        if (canSaveToFilesystem) {
+            core.info(
+                "The cache action detected a local filesystem cache. Using it."
+            );
+            cacheKey = await custom.restoreCache(
+                cachePaths,
+                primaryKey,
+                restoreKeys,
+                { lookupOnly: lookupOnly }
+            );
+        } else {
+            cacheKey = await cache.restoreCache(
+                cachePaths,
+                primaryKey,
+                restoreKeys,
+                { lookupOnly: lookupOnly },
+                enableCrossOsArchive
+            );
+        }
 
         if (!cacheKey) {
             // `cache-hit` is intentionally not set to `false` here to preserve existing behavior
