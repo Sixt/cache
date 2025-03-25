@@ -1,13 +1,10 @@
-import * as path from "path";
-import * as fs from "fs";
-import * as crypto from "crypto";
-import {
-    DownloadOptions,
-    getDownloadOptions
-} from "@actions/cache/lib/options";
-import { CompressionMethod } from "@actions/cache/lib/internal/constants";
-import * as core from "@actions/core";
 import * as utils from "@actions/cache/lib/internal/cacheUtils";
+import { CompressionMethod } from "@actions/cache/lib/internal/constants";
+import { DownloadOptions } from "@actions/cache/lib/options";
+import * as core from "@actions/core";
+import * as crypto from "crypto";
+import * as fs from "fs";
+import * as path from "path";
 
 export interface ArtifactCacheEntry {
     cacheKey?: string;
@@ -18,7 +15,7 @@ export interface ArtifactCacheEntry {
 }
 
 const versionSalt = "1.0";
-const cacheBasePath = process.env.FILESYSTEM_CACHE_PATH || path.join(process.env.HOME || process.env.USERPROFILE || '', '.cache', 'gh-actions-cache');
+const cacheBasePath = process.env.FILESYSTEM_CACHE_PATH;
 
 export function getCacheVersion(
     paths: string[],
@@ -52,7 +49,15 @@ function getFilesystemPrefix(
     paths: string[],
     { compressionMethod, enableCrossOsArchive }
 ): string {
-    const repository = process.env.GITHUB_REPOSITORY || 'unknown-repo';
+    const repository = process.env.GITHUB_REPOSITORY;
+    if (!repository) {
+        throw new Error("Environment variable GITHUB_REPOSITORY not set");
+    }
+
+    if (!cacheBasePath) {
+        throw new Error("Environment variable FILESYSTEM_CACHE_PATH not set");
+    }
+
     const version = getCacheVersion(
         paths,
         compressionMethod,
@@ -67,10 +72,18 @@ export async function getCacheEntry(
     paths,
     { compressionMethod, enableCrossOsArchive }
 ) {
+    if (!cacheBasePath) {
+        throw new Error("Environment variable FILESYSTEM_CACHE_PATH not set");
+    }
+
     const cacheEntry: ArtifactCacheEntry = {};
 
-    // Ensure the base cache directory exists
-    await fs.promises.mkdir(cacheBasePath, { recursive: true });
+    // Ensure the directory exists
+    try {
+        await fs.promises.access(cacheBasePath);
+    } catch {
+        return cacheEntry;
+    }
 
     // Find the most recent key matching one of the restoreKeys prefixes
     for (const restoreKey of keys) {
@@ -78,15 +91,15 @@ export async function getCacheEntry(
             compressionMethod,
             enableCrossOsArchive
         });
-        
+
         const cacheDir = path.join(fsPrefix);
-        
+
         try {
             // Ensure the directory exists
-            await fs.promises.mkdir(cacheDir, { recursive: true });
+            await fs.promises.access(cacheDir);
 
             // Look for files matching the restore key
-            let files = [];
+            let files: { name: string; path: string; stats: fs.Stats }[] = [];
             try {
                 const dirEntries = await fs.promises.readdir(cacheDir);
                 files = dirEntries
@@ -96,9 +109,10 @@ export async function getCacheEntry(
                         path: path.join(cacheDir, file),
                         stats: fs.statSync(path.join(cacheDir, file))
                     }));
-            } catch (error) {
+            } catch (error: unknown) {
                 // Directory might not exist yet, which is fine
-                if (error.code !== 'ENOENT') {
+                const err = error as { code?: string };
+                if (err.code !== "ENOENT") {
                     throw error;
                 }
             }
@@ -108,7 +122,7 @@ export async function getCacheEntry(
                 const sortedFiles = files.sort(
                     (a, b) => b.stats.mtime.getTime() - a.stats.mtime.getTime()
                 );
-                
+
                 const latestFile = sortedFiles[0];
                 cacheEntry.cacheKey = latestFile.name;
                 cacheEntry.archiveLocation = latestFile.path;
@@ -133,23 +147,23 @@ export async function downloadCache(
     // Simply copy the file from the archive location to the target path
     try {
         core.info(`Copying cache from ${archiveLocation} to ${archivePath}`);
-        
+
         // Create directory for archivePath if it doesn't exist
         await fs.promises.mkdir(path.dirname(archivePath), { recursive: true });
-        
+
         // Create a read stream from the source file and a write stream to the target file
         const readStream = fs.createReadStream(archiveLocation);
         const writeStream = fs.createWriteStream(archivePath);
-        
+
         // Return a promise that resolves when the copy is complete
         return new Promise((resolve, reject) => {
-            readStream.on('error', reject);
-            writeStream.on('error', reject);
-            writeStream.on('finish', resolve);
+            readStream.on("error", reject);
+            writeStream.on("error", reject);
+            writeStream.on("finish", resolve);
             readStream.pipe(writeStream);
         });
-    } catch (error) {
-        core.error(`Error copying cache: ${error.message}`);
+    } catch (error: unknown) {
+        core.error(`Error copying cache: ${(error as Error).message}`);
         throw error;
     }
 }
@@ -160,15 +174,19 @@ export async function saveCache(
     archivePath: string,
     { compressionMethod, enableCrossOsArchive, cacheSize: archiveFileSize }
 ): Promise<void> {
+    if (!cacheBasePath) {
+        throw new Error("Environment variable FILESYSTEM_CACHE_PATH not set");
+    }
+
     // Calculate the destination path
     const fsPrefix = getFilesystemPrefix(paths, {
         compressionMethod,
         enableCrossOsArchive
     });
-    
+
     // Ensure the directory exists
     await fs.promises.mkdir(fsPrefix, { recursive: true });
-    
+
     const destinationPath = path.join(fsPrefix, key);
 
     // Commit Cache
@@ -180,16 +198,16 @@ export async function saveCache(
     );
 
     core.info(`Saving cache from ${archivePath} to ${destinationPath}`);
-    
+
     // Create a read stream from the source file and a write stream to the target file
     const readStream = fs.createReadStream(archivePath);
     const writeStream = fs.createWriteStream(destinationPath);
-    
+
     // Return a promise that resolves when the copy is complete
     return new Promise((resolve, reject) => {
-        readStream.on('error', reject);
-        writeStream.on('error', reject);
-        writeStream.on('finish', () => {
+        readStream.on("error", reject);
+        writeStream.on("error", reject);
+        writeStream.on("finish", () => {
             core.info(`Cache saved successfully to ${destinationPath}`);
             resolve();
         });
