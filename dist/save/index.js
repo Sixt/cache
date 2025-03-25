@@ -64935,6 +64935,443 @@ exports.RefKey = "GITHUB_REF";
 
 /***/ }),
 
+/***/ 5951:
+/***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
+
+"use strict";
+
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || function (mod) {
+    if (mod && mod.__esModule) return mod;
+    var result = {};
+    if (mod != null) for (var k in mod) if (k !== "default" && Object.prototype.hasOwnProperty.call(mod, k)) __createBinding(result, mod, k);
+    __setModuleDefault(result, mod);
+    return result;
+};
+var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, generator) {
+    function adopt(value) { return value instanceof P ? value : new P(function (resolve) { resolve(value); }); }
+    return new (P || (P = Promise))(function (resolve, reject) {
+        function fulfilled(value) { try { step(generator.next(value)); } catch (e) { reject(e); } }
+        function rejected(value) { try { step(generator["throw"](value)); } catch (e) { reject(e); } }
+        function step(result) { result.done ? resolve(result.value) : adopt(result.value).then(fulfilled, rejected); }
+        step((generator = generator.apply(thisArg, _arguments || [])).next());
+    });
+};
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.saveCache = exports.downloadCache = exports.getCacheEntry = exports.getCacheVersion = void 0;
+const utils = __importStar(__nccwpck_require__(8299));
+const core = __importStar(__nccwpck_require__(7484));
+const crypto = __importStar(__nccwpck_require__(6982));
+const fs = __importStar(__nccwpck_require__(9896));
+const path = __importStar(__nccwpck_require__(6928));
+const versionSalt = "1.0";
+function getCacheBasePath() {
+    return process.env.FILESYSTEM_CACHE_PATH;
+}
+function getCacheVersion(paths, compressionMethod, enableCrossOsArchive = false) {
+    // don't pass changes upstream
+    const components = paths.slice();
+    // Add compression method to cache version to restore
+    // compressed cache as per compression method
+    if (compressionMethod) {
+        components.push(compressionMethod);
+    }
+    // Only check for windows platforms if enableCrossOsArchive is false
+    if (process.platform === "win32" && !enableCrossOsArchive) {
+        components.push("windows-only");
+    }
+    // Add salt to cache version to support breaking changes in cache entry
+    components.push(versionSalt);
+    return crypto
+        .createHash("sha256")
+        .update(components.join("|"))
+        .digest("hex");
+}
+exports.getCacheVersion = getCacheVersion;
+function getFilesystemPrefix(paths, { compressionMethod, enableCrossOsArchive }) {
+    const repository = process.env.GITHUB_REPOSITORY;
+    if (!repository) {
+        throw new Error("Environment variable GITHUB_REPOSITORY not set");
+    }
+    if (!getCacheBasePath()) {
+        throw new Error("Environment variable FILESYSTEM_CACHE_PATH not set");
+    }
+    const version = getCacheVersion(paths, compressionMethod, enableCrossOsArchive);
+    return path.join(getCacheBasePath(), repository, version);
+}
+function getCacheEntry(keys, paths, { compressionMethod, enableCrossOsArchive }) {
+    return __awaiter(this, void 0, void 0, function* () {
+        if (!getCacheBasePath()) {
+            throw new Error("Environment variable FILESYSTEM_CACHE_PATH not set");
+        }
+        const cacheEntry = {};
+        // Ensure the directory exists
+        try {
+            yield fs.promises.access(getCacheBasePath());
+        }
+        catch (_a) {
+            return cacheEntry;
+        }
+        // Find the most recent key matching one of the restoreKeys prefixes
+        for (const restoreKey of keys) {
+            const fsPrefix = getFilesystemPrefix(paths, {
+                compressionMethod,
+                enableCrossOsArchive
+            });
+            const cacheDir = path.join(fsPrefix);
+            try {
+                // Ensure the directory exists
+                yield fs.promises.access(cacheDir);
+                // Look for files matching the restore key
+                let files = [];
+                try {
+                    const dirEntries = yield fs.promises.readdir(cacheDir);
+                    files = dirEntries
+                        .filter(file => file.startsWith(restoreKey))
+                        .map(file => ({
+                        name: file,
+                        path: path.join(cacheDir, file),
+                        stats: fs.statSync(path.join(cacheDir, file))
+                    }));
+                }
+                catch (error) {
+                    // Directory might not exist yet, which is fine
+                    const err = error;
+                    if (err.code !== "ENOENT") {
+                        throw error;
+                    }
+                }
+                if (files.length > 0) {
+                    // Sort files by modified time in descending order
+                    const sortedFiles = files.sort((a, b) => b.stats.mtime.getTime() - a.stats.mtime.getTime());
+                    const latestFile = sortedFiles[0];
+                    cacheEntry.cacheKey = latestFile.name;
+                    cacheEntry.archiveLocation = latestFile.path;
+                    return cacheEntry;
+                }
+            }
+            catch (error) {
+                console.error(`Error listing files with prefix ${restoreKey} in directory ${cacheDir}:`, error);
+            }
+        }
+        return cacheEntry; // No keys found
+    });
+}
+exports.getCacheEntry = getCacheEntry;
+function downloadCache(archiveLocation, archivePath, options) {
+    return __awaiter(this, void 0, void 0, function* () {
+        // Simply copy the file from the archive location to the target path
+        try {
+            core.info(`Copying cache from ${archiveLocation} to ${archivePath}`);
+            // Create directory for archivePath if it doesn't exist
+            yield fs.promises.mkdir(path.dirname(archivePath), { recursive: true });
+            // Create a read stream from the source file and a write stream to the target file
+            const readStream = fs.createReadStream(archiveLocation);
+            const writeStream = fs.createWriteStream(archivePath);
+            // Return a promise that resolves when the copy is complete
+            return new Promise((resolve, reject) => {
+                readStream.on("error", reject);
+                writeStream.on("error", reject);
+                writeStream.on("finish", resolve);
+                readStream.pipe(writeStream);
+            });
+        }
+        catch (error) {
+            core.error(`Error copying cache: ${error.message}`);
+            throw error;
+        }
+    });
+}
+exports.downloadCache = downloadCache;
+function saveCache(key, paths, archivePath, { compressionMethod, enableCrossOsArchive, cacheSize: archiveFileSize }) {
+    return __awaiter(this, void 0, void 0, function* () {
+        if (!getCacheBasePath()) {
+            throw new Error("Environment variable FILESYSTEM_CACHE_PATH not set");
+        }
+        // Calculate the destination path
+        const fsPrefix = getFilesystemPrefix(paths, {
+            compressionMethod,
+            enableCrossOsArchive
+        });
+        // Ensure the directory exists
+        yield fs.promises.mkdir(fsPrefix, { recursive: true });
+        const destinationPath = path.join(fsPrefix, key);
+        // Commit Cache
+        const cacheSize = utils.getArchiveFileSizeInBytes(archivePath);
+        core.info(`Cache Size: ~${Math.round(cacheSize / (1024 * 1024))} MB (${cacheSize} B)`);
+        core.info(`Saving cache from ${archivePath} to ${destinationPath}`);
+        // Create a read stream from the source file and a write stream to the target file
+        const readStream = fs.createReadStream(archivePath);
+        const writeStream = fs.createWriteStream(destinationPath);
+        // Return a promise that resolves when the copy is complete
+        return new Promise((resolve, reject) => {
+            readStream.on("error", reject);
+            writeStream.on("error", reject);
+            writeStream.on("finish", () => {
+                core.info(`Cache saved successfully to ${destinationPath}`);
+                resolve();
+            });
+            readStream.pipe(writeStream);
+        });
+    });
+}
+exports.saveCache = saveCache;
+
+
+/***/ }),
+
+/***/ 897:
+/***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
+
+"use strict";
+
+// Adapted from:
+// https://github.com/actions/toolkit/blob/%40actions/cache%404.0.0/packages/cache/src/cache.ts
+//
+// Changes:
+// - Removed the file size limit check
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || function (mod) {
+    if (mod && mod.__esModule) return mod;
+    var result = {};
+    if (mod != null) for (var k in mod) if (k !== "default" && Object.prototype.hasOwnProperty.call(mod, k)) __createBinding(result, mod, k);
+    __setModuleDefault(result, mod);
+    return result;
+};
+var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, generator) {
+    function adopt(value) { return value instanceof P ? value : new P(function (resolve) { resolve(value); }); }
+    return new (P || (P = Promise))(function (resolve, reject) {
+        function fulfilled(value) { try { step(generator.next(value)); } catch (e) { reject(e); } }
+        function rejected(value) { try { step(generator["throw"](value)); } catch (e) { reject(e); } }
+        function step(result) { result.done ? resolve(result.value) : adopt(result.value).then(fulfilled, rejected); }
+        step((generator = generator.apply(thisArg, _arguments || [])).next());
+    });
+};
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.saveCache = exports.restoreCache = exports.isFeatureAvailable = exports.ReserveCacheError = exports.ValidationError = void 0;
+const utils = __importStar(__nccwpck_require__(8299));
+const tar_1 = __nccwpck_require__(5321);
+const core = __importStar(__nccwpck_require__(7484));
+const path = __importStar(__nccwpck_require__(6928));
+const cacheHttpClient = __importStar(__nccwpck_require__(5951));
+class ValidationError extends Error {
+    constructor(message) {
+        super(message);
+        this.name = "ValidationError";
+        Object.setPrototypeOf(this, ValidationError.prototype);
+    }
+}
+exports.ValidationError = ValidationError;
+class ReserveCacheError extends Error {
+    constructor(message) {
+        super(message);
+        this.name = "ReserveCacheError";
+        Object.setPrototypeOf(this, ReserveCacheError.prototype);
+    }
+}
+exports.ReserveCacheError = ReserveCacheError;
+function checkPaths(paths) {
+    if (!paths || paths.length === 0) {
+        throw new ValidationError(`Path Validation Error: At least one directory or file path is required`);
+    }
+}
+function checkKey(key) {
+    if (key.length > 512) {
+        throw new ValidationError(`Key Validation Error: ${key} cannot be larger than 512 characters.`);
+    }
+    const regex = /^[^,]*$/;
+    if (!regex.test(key)) {
+        throw new ValidationError(`Key Validation Error: ${key} cannot contain commas.`);
+    }
+}
+/**
+ * isFeatureAvailable to check the presence of Actions cache service
+ *
+ * @returns boolean return true if Actions cache service feature is available, otherwise false
+ */
+function isFeatureAvailable() {
+    return !!process.env["ACTIONS_CACHE_URL"];
+}
+exports.isFeatureAvailable = isFeatureAvailable;
+/**
+ * Restores cache from keys
+ *
+ * @param paths a list of file paths to restore from the cache
+ * @param primaryKey an explicit key for restoring the cache. Lookup is done with prefix matching.
+ * @param restoreKeys an optional ordered list of keys to use for restoring the cache if no cache hit occurred for primaryKey
+ * @param downloadOptions cache download options
+ * @param enableCrossOsArchive an optional boolean enabled to restore on windows any cache created on any platform
+ * @returns string returns the key for the cache hit, otherwise returns undefined
+ */
+function restoreCache(paths, primaryKey, restoreKeys, options, enableCrossOsArchive = false) {
+    return __awaiter(this, void 0, void 0, function* () {
+        checkPaths(paths);
+        restoreKeys = restoreKeys || [];
+        const keys = [primaryKey, ...restoreKeys];
+        core.debug("Resolved Keys:");
+        core.debug(JSON.stringify(keys));
+        if (keys.length > 10) {
+            throw new ValidationError(`Key Validation Error: Keys are limited to a maximum of 10.`);
+        }
+        for (const key of keys) {
+            checkKey(key);
+        }
+        const compressionMethod = yield utils.getCompressionMethod();
+        let archivePath = "";
+        try {
+            // path are needed to compute version
+            const cacheEntry = yield cacheHttpClient.getCacheEntry(keys, paths, {
+                compressionMethod,
+                enableCrossOsArchive
+            });
+            if (!(cacheEntry === null || cacheEntry === void 0 ? void 0 : cacheEntry.archiveLocation)) {
+                // Cache not found
+                core.warning(`Cache not found for keys: ${keys.join(", ")}`);
+                return undefined;
+            }
+            core.info(`Cache hit for: ${primaryKey}`);
+            if (options === null || options === void 0 ? void 0 : options.lookupOnly) {
+                core.info("Lookup only - skipping download");
+                return cacheEntry.cacheKey;
+            }
+            archivePath = path.join(yield utils.createTempDirectory(), utils.getCacheFileName(compressionMethod));
+            core.debug(`Archive path: ${archivePath}`);
+            core.debug(`Starting download of archive to: ${archivePath}`);
+            yield cacheHttpClient.downloadCache(cacheEntry.archiveLocation, archivePath, options);
+            if (core.isDebug()) {
+                yield (0, tar_1.listTar)(archivePath, compressionMethod);
+            }
+            const archiveFileSize = utils.getArchiveFileSizeInBytes(archivePath);
+            core.info(`Cache Size: ~${Math.round(archiveFileSize / (1024 * 1024))} MB (${archiveFileSize} B)`);
+            yield (0, tar_1.extractTar)(archivePath, compressionMethod);
+            core.info("Cache restored successfully");
+            return cacheEntry.cacheKey;
+        }
+        catch (error) {
+            const typedError = error;
+            if (typedError.name === ValidationError.name) {
+                throw error;
+            }
+            else {
+                // Supress all non-validation cache related errors because caching should be optional
+                core.warning(`Failed to restore: ${error.message}`);
+            }
+        }
+        finally {
+            try {
+                if (archivePath) {
+                    yield utils.unlinkFile(archivePath);
+                }
+            }
+            catch (error) {
+                core.debug(`Failed to delete archive: ${error}`);
+            }
+        }
+        return undefined;
+    });
+}
+exports.restoreCache = restoreCache;
+/**
+ * Saves a list of files with the specified key
+ *
+ * @param paths a list of file paths to be cached
+ * @param key an explicit key for restoring the cache
+ * @param enableCrossOsArchive an optional boolean enabled to save cache on windows which could be restored on any platform
+ * @param options cache upload options
+ * @returns number returns cacheId if the cache was saved successfully and throws an error if save fails
+ */
+function saveCache(paths, key, options, enableCrossOsArchive = false) {
+    return __awaiter(this, void 0, void 0, function* () {
+        checkPaths(paths);
+        checkKey(key);
+        const compressionMethod = yield utils.getCompressionMethod();
+        let cacheId = -1;
+        const cachePaths = yield utils.resolvePaths(paths);
+        core.debug("Cache Paths:");
+        core.debug(`${JSON.stringify(cachePaths)}`);
+        if (cachePaths.length === 0) {
+            throw new Error(`Path Validation Error: Path(s) specified in the action for caching do(es) not exist, hence no cache is being saved.`);
+        }
+        const archiveFolder = yield utils.createTempDirectory();
+        const archivePath = path.join(archiveFolder, utils.getCacheFileName(compressionMethod));
+        core.debug(`Archive Path: ${archivePath}`);
+        try {
+            yield (0, tar_1.createTar)(archiveFolder, cachePaths, compressionMethod);
+            if (core.isDebug()) {
+                yield (0, tar_1.listTar)(archivePath, compressionMethod);
+            }
+            const archiveFileSize = utils.getArchiveFileSizeInBytes(archivePath);
+            core.debug(`File Size: ${archiveFileSize}`);
+            core.debug(`Attempting to upload cache located at: ${archivePath}`);
+            yield cacheHttpClient.saveCache(key, paths, archivePath, {
+                compressionMethod,
+                enableCrossOsArchive,
+                cacheSize: archiveFileSize
+            });
+            // dummy cacheId, if we get there without raising, it means the cache has been saved
+            cacheId = 1;
+        }
+        catch (error) {
+            const typedError = error;
+            if (typedError.name === ValidationError.name) {
+                throw error;
+            }
+            else if (typedError.name === ReserveCacheError.name) {
+                core.info(`Failed to save: ${typedError.message}`);
+            }
+            else {
+                core.warning(`Failed to save: ${typedError.message}`);
+            }
+        }
+        finally {
+            // Try to delete the archive to save space
+            try {
+                if (archivePath) {
+                    yield utils.unlinkFile(archivePath);
+                }
+            }
+            catch (error) {
+                core.debug(`Failed to delete archive: ${error}`);
+            }
+        }
+        return cacheId;
+    });
+}
+exports.saveCache = saveCache;
+
+
+/***/ }),
+
 /***/ 56:
 /***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
 
@@ -64977,8 +65414,10 @@ exports.saveRun = exports.saveOnlyRun = exports.saveImpl = void 0;
 const cache = __importStar(__nccwpck_require__(5116));
 const core = __importStar(__nccwpck_require__(7484));
 const constants_1 = __nccwpck_require__(7242);
+const custom = __importStar(__nccwpck_require__(897));
 const stateProvider_1 = __nccwpck_require__(2879);
 const utils = __importStar(__nccwpck_require__(8270));
+const canSaveToFilesystem = process.env["FILESYSTEM_CACHE_PATH"] !== undefined;
 // Catch and log any unhandled exceptions.  These exceptions can leak out of the uploadChunk method in
 // @actions/toolkit when a failed upload closes the file descriptor causing any in-process reads to
 // throw an uncaught exception.  Instead of failing this action, just warn.
@@ -65013,7 +65452,17 @@ function saveImpl(stateProvider) {
                 required: true
             });
             const enableCrossOsArchive = utils.getInputAsBool(constants_1.Inputs.EnableCrossOsArchive);
-            cacheId = yield cache.saveCache(cachePaths, primaryKey, { uploadChunkSize: utils.getInputAsInt(constants_1.Inputs.UploadChunkSize) }, enableCrossOsArchive);
+            if (canSaveToFilesystem) {
+                core.info("The cache action detected a local filesystem cache. Using it.");
+                cacheId = yield custom.saveCache(cachePaths, primaryKey, {
+                    uploadChunkSize: utils.getInputAsInt(constants_1.Inputs.UploadChunkSize)
+                }, enableCrossOsArchive);
+            }
+            else {
+                cacheId = yield cache.saveCache(cachePaths, primaryKey, {
+                    uploadChunkSize: utils.getInputAsInt(constants_1.Inputs.UploadChunkSize)
+                }, enableCrossOsArchive);
+            }
             if (cacheId != -1) {
                 core.info(`Cache saved with key: ${primaryKey}`);
             }
